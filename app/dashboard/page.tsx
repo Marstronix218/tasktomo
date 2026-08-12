@@ -22,11 +22,15 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Coins,
   CreditCard,
   Crown,
   Edit,
   Flame,
   Gamepad2,
+  Gift,
+  Globe2,
+  Lock,
   LogOut,
   Menu,
   Plus,
@@ -36,6 +40,7 @@ import {
   Timer,
   Trash2,
   User,
+  Users,
   Zap,
 } from "lucide-react"
 
@@ -47,11 +52,14 @@ import PremiumFeatures from "@/components/premium-features"
 import StreakBanner from "@/components/streak-banner"
 import UserProfilePanel from "@/components/user-profile"
 import CelebrationOverlay from "@/components/celebration-overlay"
+import GachaMachine from "@/components/gacha-machine"
 import NextStepNudge from "@/components/next-step-nudge"
 import DailyGoalRing from "@/components/daily-goal-ring"
 import UserLevelBadge from "@/components/user-level-badge"
+import SocialFeed from "@/components/social-feed"
 
 import { ALL_CHARACTERS, getAvailableCharacters, getMaxCompanions } from "@/lib/characters"
+import { GACHA_ROLL_COST, coinsForCompletion, rollGacha, type GachaRollResult } from "@/lib/gacha"
 import { getPersonaPromptHint, type PersonaId } from "@/lib/personas"
 import { humanizeReply } from "@/lib/openai"
 import {
@@ -69,9 +77,11 @@ import { useSound } from "@/hooks/use-sound"
 import { addDaysIso, hoursLeftInDay, normalizeIsoDate, todayIso } from "@/lib/date-utils"
 import { rolloverStreak, streakAfterCompletion } from "@/lib/streak"
 import { isTodoShownOnDate } from "@/lib/task-dates"
+import { createSocialPost, deleteAccount, replacePublicTaskProgress } from "@/lib/social"
 import {
   chatHistoryFromStored,
   chatHistoryToSerializable,
+  completionSocialIdempotencyKey,
   companionsToBondLevels,
   companionsToCrew,
   dailyQuestsFromRecords,
@@ -81,7 +91,6 @@ import {
   todosToTaskData,
 } from "@/lib/profile-mapping"
 import {
-  deleteUserProfile,
   getUserProfile,
   submitFeedback,
   supabase,
@@ -91,7 +100,11 @@ import {
 import type { Character, ChatHistory, ChatMessage, DailyQuest, Difficulty, TaskCategory, Todo } from "@/lib/types"
 import { TASK_CATEGORIES, XP_BY_DIFFICULTY } from "@/lib/types"
 
-type View = "dashboard" | "chat" | "characters" | "premium" | "profile"
+type View = "dashboard" | "social" | "chat" | "characters" | "gacha" | "premium" | "profile"
+
+function sanitizeSocialText(value: string, maxLength = 240): string {
+  return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLength)
+}
 
 export default function Dashboard() {
   const router = useRouter()
@@ -112,6 +125,9 @@ export default function Dashboard() {
   ])
   const [dailyQuests, setDailyQuests] = useState<DailyQuest[]>([])
   const [streakFreezes, setStreakFreezes] = useState(0)
+  const [coins, setCoins] = useState(0)
+  const [unlockedCharacterIds, setUnlockedCharacterIds] = useState<number[]>([])
+  const [rollsSinceNew, setRollsSinceNew] = useState(0)
   const [focusMinutesTotal, setFocusMinutesTotal] = useState(0)
   const [xpToday, setXpToday] = useState(0)
   const [xpTodayDate, setXpTodayDate] = useState(todayIso())
@@ -126,7 +142,7 @@ export default function Dashboard() {
   // At most one per day (session-scoped) — the goal is one planned task, not nagging.
   const [nudge, setNudge] = useState<{ character: Character; message: string } | null>(null)
   const [lastNudgeDate, setLastNudgeDate] = useState("")
-  const [floatingXp, setFloatingXp] = useState<{ id: number; xp: number } | null>(null)
+  const [floatingXp, setFloatingXp] = useState<{ id: number; xp: number; coins: number } | null>(null)
   const celebrationKeyRef = useRef(0)
 
   const [streakCount, setStreakCount] = useState(0)
@@ -141,6 +157,7 @@ export default function Dashboard() {
   const [newTodoCategory, setNewTodoCategory] = useState<TaskCategory>("General")
   const [newTodoDifficulty, setNewTodoDifficulty] = useState<Difficulty>("Easy")
   const [newTodoRecurrence, setNewTodoRecurrence] = useState<"none" | "daily" | "weekly">("none")
+  const [newTodoVisibility, setNewTodoVisibility] = useState<"public" | "private">("private")
   const [newTodoAssignedCharacterId, setNewTodoAssignedCharacterId] = useState<number | "">("")
   const [editingTodo, setEditingTodo] = useState<number | null>(null)
   const [taskDay, setTaskDay] = useState<"today" | "tomorrow">("today")
@@ -149,6 +166,9 @@ export default function Dashboard() {
   const [activeCharacter, setActiveCharacter] = useState<Character | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [focusOpen, setFocusOpen] = useState(false)
+  const [socialRefreshKey, setSocialRefreshKey] = useState(0)
+  const [postingTaskIds, setPostingTaskIds] = useState<Set<number>>(() => new Set())
+  const [socialPostStatus, setSocialPostStatus] = useState("")
   const [, forceTick] = useState(0)
 
   const [userInfo, setUserInfo] = useState({
@@ -160,6 +180,7 @@ export default function Dashboard() {
   })
 
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const postingTaskIdsRef = useRef(new Set<number>())
   const playSound = useSound(soundEnabled)
 
   useEffect(() => {
@@ -217,6 +238,13 @@ export default function Dashboard() {
           ((profile.streak_count || 0) > 0 ? normalizeIsoDate(profile.last_login) : null),
       )
       setStreakFreezes(profile.streak_freezes ?? 1)
+      // Starter balance = one free roll; existing profiles without the column get it too.
+      setCoins(profile.coins ?? 100)
+      // Migration: crew members are always unlocked, so pre-gacha users keep their picks.
+      setUnlockedCharacterIds(
+        Array.from(new Set([...(profile.unlocked_character_ids ?? []), ...companions.map((c) => c.id)])),
+      )
+      setRollsSinceNew(profile.gacha_rolls_since_new ?? 0)
       setFocusMinutesTotal(profile.focus_minutes_total || 0)
       setSoundEnabled(profile.sound_enabled ?? true)
       setPersona((profile.persona as PersonaId) ?? null)
@@ -306,6 +334,9 @@ export default function Dashboard() {
         last_checkin_time: lastCheckinTime,
         daily_quests: dailyQuestsToRecords(dailyQuests),
         streak_freezes: streakFreezes,
+        coins,
+        unlocked_character_ids: unlockedCharacterIds,
+        gacha_rolls_since_new: rollsSinceNew,
         focus_minutes_total: focusMinutesTotal,
         xp_today: xpToday,
         xp_today_date: xpTodayDate,
@@ -323,8 +354,31 @@ export default function Dashboard() {
   }, [
     isProfileLoaded, userId, userInfo, totalXP, streakCount, lastCompletionDate, userCompanions,
     chatHistories, todos, lastTaskCheck, lastLogin, lastCheckinTime, dailyQuests,
-    streakFreezes, focusMinutesTotal, xpToday, xpTodayDate, dailyGoal, soundEnabled, persona,
+    streakFreezes, coins, unlockedCharacterIds, rollsSinceNew,
+    focusMinutesTotal, xpToday, xpTodayDate, dailyGoal, soundEnabled, persona,
   ])
+
+  useEffect(() => {
+    if (!isProfileLoaded || !userId) return
+    const timer = window.setTimeout(() => {
+      const publicTasks = todos
+        .filter((todo) => todo.visibility === "public")
+        .map((todo) => ({
+          taskId: String(todo.id),
+          taskName: sanitizeSocialText(todo.text),
+          category: todo.category,
+          status: todo.completed ? ("completed" as const) : ("pending" as const),
+          xp: todo.xp,
+          dueDate: todo.dueDate ?? null,
+          completedAt: todo.completedAt ?? null,
+        }))
+      void replacePublicTaskProgress(sanitizeSocialText(userInfo.username, 80), publicTasks).catch(() => {
+        // Social progress is best-effort and must never block task completion or profile persistence.
+      })
+    }, 700)
+
+    return () => window.clearTimeout(timer)
+  }, [isProfileLoaded, userId, todos, userInfo.username])
 
   useEffect(() => {
     if (!isProfileLoaded) return
@@ -358,6 +412,7 @@ export default function Dashboard() {
               ...t,
               completed: false,
               completedAt: undefined,
+              socialPostId: undefined,
               dueDate:
                 t.recurrence === "weekly"
                   ? addDaysIso(t.dueDate ?? today, 7)
@@ -467,6 +522,7 @@ export default function Dashboard() {
     const oldTotalXp = totalXP
     const newTotalXp = totalXP + xpGained
     setTotalXP(newTotalXp)
+    setCoins((c) => c + coinsForCompletion(xpGained))
 
     const oldStreak = streakCount
     const bumpedStreak = streakAfterCompletion(streakCount, lastCompletionDate, today)
@@ -607,6 +663,7 @@ export default function Dashboard() {
         dueDate: addDaysIso(todayIso(), 1),
         createdAt: new Date().toISOString(),
         createdVia: "nudge",
+        visibility: "private",
       },
     ])
     const stamp = Date.now()
@@ -631,12 +688,64 @@ export default function Dashboard() {
     const xpGained = Math.floor(todo.xp * xpMultiplier)
     fireConfettiAt(checkboxEl ?? null)
     playSound("pop")
-    setFloatingXp({ id, xp: xpGained })
+    setFloatingXp({ id, xp: xpGained, coins: coinsForCompletion(xpGained) })
     setTimeout(() => setFloatingXp((cur) => (cur?.id === id ? null : cur)), 3000)
     const assigned = todo.assignedCharacterId
       ? userCompanions.find((c) => c.id === todo.assignedCharacterId)
       : undefined
     await handleTaskCompleted(todo.text, todo.category, xpGained, assigned, todo.id)
+  }
+
+  const postCompletedTodo = async (todo: Todo) => {
+    if (!todo.completed || todo.socialPostId || postingTaskIdsRef.current.has(todo.id)) return
+
+    postingTaskIdsRef.current.add(todo.id)
+    setPostingTaskIds(new Set(postingTaskIdsRef.current))
+    setSocialPostStatus(`Posting ${sanitizeSocialText(todo.text, 80)} to the social feed.`)
+    const completionAt = todo.completedAt ?? new Date().toISOString()
+    setTodos((prev) =>
+      prev.map((item) =>
+        item.id === todo.id ? { ...item, completedAt: completionAt, visibility: "public" } : item,
+      ),
+    )
+
+    try {
+      const taskName = sanitizeSocialText(todo.text)
+      const post = await createSocialPost({
+        idempotencyKey: completionSocialIdempotencyKey(todo, completionAt),
+        username: sanitizeSocialText(userInfo.username, 80),
+        body: sanitizeSocialText(`Completed: ${taskName}`),
+        visibility: "public",
+        kind: "completion",
+        taskSnapshot: {
+          taskId: String(todo.id),
+          name: taskName,
+          category: todo.category,
+          status: "completed",
+          xp: todo.xp,
+          completedAt: completionAt,
+        },
+        category: todo.category,
+        xp: todo.xp,
+        streak: streakCount,
+      })
+      setTodos((prev) =>
+        prev.map((item) =>
+          item.id === todo.id ? { ...item, visibility: "public", socialPostId: post.id } : item,
+        ),
+      )
+      setSocialRefreshKey((key) => key + 1)
+      setSocialPostStatus(`${taskName} was posted successfully.`)
+    } catch {
+      setSocialPostStatus("The task is now public, but the social post failed. Try posting again.")
+      setSystemMessages((messages) => [
+        ...messages,
+        "System: The task is public, but the social post failed. Try Post to Social again.",
+      ])
+    } finally {
+      postingTaskIdsRef.current.delete(todo.id)
+      setPostingTaskIds(new Set(postingTaskIdsRef.current))
+    }
   }
 
   const addTodo = () => {
@@ -657,6 +766,7 @@ export default function Dashboard() {
         recurrence: newTodoRecurrence,
         dueDate: selectedTaskDate,
         createdAt: new Date().toISOString(),
+        visibility: newTodoVisibility,
       },
     ])
     // Keep category / difficulty / recurrence / companion so adding several tasks in a row
@@ -747,6 +857,40 @@ export default function Dashboard() {
     setActiveCharacter(null)
   }
 
+  // Spends the coins and resolves one gacha roll; the GachaMachine component owns
+  // the reveal animation. Duplicates refund immediately, new pulls reset the pity counter.
+  const doGachaRoll = (): GachaRollResult | null => {
+    if (coins < GACHA_ROLL_COST) return null
+    const result = rollGacha({
+      poolIds: availableCharacters.map((c) => c.id),
+      unlockedIds: unlockedCharacterIds,
+      rollsSinceNew,
+    })
+    if (!result) return null
+    setCoins((c) => c - GACHA_ROLL_COST + result.refund)
+    if (result.isNew) {
+      setUnlockedCharacterIds((ids) => [...ids, result.characterId])
+      setRollsSinceNew(0)
+      const character = ALL_CHARACTERS.find((c) => c.id === result.characterId)
+      if (character) {
+        setSystemMessages((p) => [...p, `System: ${character.name} joined your collection! ✨ (${result.rarity})`])
+      }
+    } else {
+      setRollsSinceNew((n) => n + 1)
+    }
+    playSound("pop")
+    return result
+  }
+
+  const addToCrewFromGacha = (characterId: number) => {
+    if (userCompanions.length >= maxCompanions) return
+    if (userCompanions.some((c) => c.id === characterId)) return
+    const base = ALL_CHARACTERS.find((c) => c.id === characterId)
+    if (!base) return
+    setUserCompanions((prev) => [...prev, { ...base }])
+    setSystemMessages((p) => [...p, `System: ${base.name} joined your crew! 💜`])
+  }
+
   const selectCompanions = (next: Character[]) => {
     if (next.length > maxCompanions) {
       setSystemMessages((p) => [...p, `System: ${userInfo.plan} plan allows up to ${maxCompanions} companions.`])
@@ -791,9 +935,16 @@ export default function Dashboard() {
   }
 
   const handleDeleteAccount = async () => {
-    if (userId) await deleteUserProfile(userId)
-    await supabase.auth.signOut()
-    router.replace("/login")
+    setSocialPostStatus("Deleting your account and data.")
+    try {
+      await deleteAccount()
+      await supabase.auth.signOut()
+      router.replace("/login")
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Account deletion failed. Please try again."
+      setSocialPostStatus(message)
+      setSystemMessages((messages) => [...messages, `System: ${message}`])
+    }
   }
 
   const updateUsername = (name: string) => setUserInfo((p) => ({ ...p, username: name }))
@@ -842,6 +993,9 @@ export default function Dashboard() {
           })}
         </div>
       )}
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {socialPostStatus}
+      </p>
 
       {sidebarOpen && (
         <div onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-10 bg-black/60 lg:hidden" />
@@ -866,6 +1020,17 @@ export default function Dashboard() {
         </div>
 
         <nav className="space-y-1 mb-6">
+          <Button
+            variant="ghost"
+            className={`w-full justify-start ${currentView === "social" ? "bg-gray-800" : ""}`}
+            onClick={() => {
+              setCurrentView("social")
+              setActiveCharacter(null)
+            }}
+            aria-current={currentView === "social" ? "page" : undefined}
+          >
+            <Users className="w-4 h-4 mr-2" /> Feed
+          </Button>
           <Button variant="ghost" className={`w-full justify-start ${currentView === "dashboard" ? "bg-gray-800" : ""}`} onClick={backToDashboard}>
             <Target className="w-4 h-4 mr-2" /> Dashboard
           </Button>
@@ -874,6 +1039,12 @@ export default function Dashboard() {
           </Button>
           <Button variant="ghost" className={`w-full justify-start ${currentView === "characters" ? "bg-gray-800" : ""}`} onClick={() => setCurrentView("characters")}>
             <Gamepad2 className="w-4 h-4 mr-2" /> Characters
+          </Button>
+          <Button variant="ghost" className={`w-full justify-start ${currentView === "gacha" ? "bg-gray-800" : ""}`} onClick={() => setCurrentView("gacha")}>
+            <Gift className="w-4 h-4 mr-2" /> Gacha
+            <span className="ml-auto flex items-center gap-1 text-xs text-yellow-300">
+              <Coins className="w-3 h-3" /> {coins}
+            </span>
           </Button>
           <Button variant="ghost" className={`w-full justify-start ${currentView === "premium" ? "bg-gray-800" : ""}`} onClick={() => setCurrentView("premium")}>
             <Crown className="w-4 h-4 mr-2" /> Premium
@@ -949,6 +1120,13 @@ export default function Dashboard() {
                 <div className="hidden sm:block">
                   <UserLevelBadge totalXp={totalXP} />
                 </div>
+                <button
+                  onClick={() => setCurrentView("gacha")}
+                  title="Companion Gacha"
+                  className="flex items-center gap-1.5 px-2.5 h-8 rounded-full border border-yellow-500/40 bg-yellow-500/10 text-yellow-300 text-sm font-medium hover:bg-yellow-500/20 transition-colors"
+                >
+                  <Coins className="w-4 h-4" /> {coins}
+                </button>
                 <Button
                   onClick={() => setFocusOpen(true)}
                   variant="outline"
@@ -1084,7 +1262,7 @@ export default function Dashboard() {
                           <Plus className="w-4 h-4" />
                         </Button>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2">
                         <Select value={newTodoCategory} onValueChange={(v) => setNewTodoCategory(v as TaskCategory)}>
                           <SelectTrigger className="bg-gray-800 border-gray-700 text-white text-xs"><SelectValue /></SelectTrigger>
                           <SelectContent>
@@ -1105,6 +1283,26 @@ export default function Dashboard() {
                             <SelectItem value="none">One-time</SelectItem>
                             <SelectItem value="daily">Daily</SelectItem>
                             <SelectItem value="weekly">Weekly</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <Select
+                          value={newTodoVisibility}
+                          onValueChange={(value) => setNewTodoVisibility(value as "public" | "private")}
+                        >
+                          <SelectTrigger
+                            className="bg-gray-800 border-gray-700 text-white text-xs"
+                            aria-label="Task privacy"
+                            title="Public tasks can appear in community progress. Posting a completion still requires your action."
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="private">
+                              <span className="flex items-center gap-2"><Lock className="h-3.5 w-3.5" /> Private</span>
+                            </SelectItem>
+                            <SelectItem value="public">
+                              <span className="flex items-center gap-2"><Globe2 className="h-3.5 w-3.5" /> Public</span>
+                            </SelectItem>
                           </SelectContent>
                         </Select>
                         <Select
@@ -1142,6 +1340,9 @@ export default function Dashboard() {
                           </SelectContent>
                         </Select>
                       </div>
+                      <p className="text-[11px] text-gray-500">
+                        Public tasks can appear in community progress. Completion posts are shared only when you choose Post to Social.
+                      </p>
                     </div>
 
                     <div className="flex-1 min-h-0 overflow-y-auto -mr-2 pr-2">
@@ -1158,7 +1359,7 @@ export default function Dashboard() {
                           >
                             {floatingXp?.id === todo.id && (
                               <span className="animate-float-xp pointer-events-none absolute right-10 top-1 text-sm font-bold text-purple-300">
-                                +{floatingXp.xp} XP
+                                +{floatingXp.xp} XP <span className="text-yellow-300">+{floatingXp.coins} 🪙</span>
                               </span>
                             )}
                             <Checkbox
@@ -1197,8 +1398,81 @@ export default function Dashboard() {
                                         {userCompanions.find((c) => c.id === todo.assignedCharacterId)?.name || "?"}
                                       </Badge>
                                     )}
+                                    <Badge
+                                      variant="outline"
+                                      className={`text-[10px] px-1.5 py-0 ${
+                                        todo.visibility === "public"
+                                          ? "border-green-700/60 text-green-300"
+                                          : "border-gray-700 text-gray-400"
+                                      }`}
+                                    >
+                                      {todo.visibility === "public" ? "Public" : "Private"}
+                                    </Badge>
                                     <span className="text-[10px] text-purple-400">+{Math.floor(todo.xp * xpMultiplier)} XP</span>
                                   </div>
+                                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                                    <Select
+                                      value={todo.visibility ?? "private"}
+                                      onValueChange={(visibility) =>
+                                        updateTodo(todo.id, { visibility: visibility as "public" | "private" })
+                                      }
+                                    >
+                                      <SelectTrigger
+                                        className="h-8 w-[132px] bg-gray-800 border-gray-700 text-xs text-white"
+                                        aria-label={`Visibility for ${todo.text}`}
+                                        title="Public tasks appear in community progress. This does not create a completion post."
+                                      >
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="private">
+                                          <span className="flex items-center gap-2"><Lock className="h-3.5 w-3.5" /> Private</span>
+                                        </SelectItem>
+                                        <SelectItem value="public">
+                                          <span className="flex items-center gap-2"><Globe2 className="h-3.5 w-3.5" /> Public</span>
+                                        </SelectItem>
+                                      </SelectContent>
+                                    </Select>
+                                    <span className="text-[10px] text-gray-500">
+                                      {todo.visibility === "public"
+                                        ? "Visible in community progress"
+                                        : "Only visible to you"}
+                                    </span>
+                                  </div>
+                                  {todo.completed && (
+                                    <div className="mt-2">
+                                      {todo.socialPostId ? (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          onClick={() => setCurrentView("social")}
+                                          className="h-7 px-2 text-xs text-green-300 hover:text-green-200"
+                                          aria-label={`Posted ${todo.text}. View in feed`}
+                                        >
+                                          <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> Posted · View in feed
+                                        </Button>
+                                      ) : (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          onClick={() => void postCompletedTodo(todo)}
+                                          disabled={postingTaskIds.has(todo.id)}
+                                          className="h-7 px-2 text-xs border-purple-500/40 bg-transparent text-purple-200 hover:bg-purple-500/10"
+                                          aria-label={
+                                            postingTaskIds.has(todo.id)
+                                              ? `Posting ${todo.text} to social`
+                                              : `Post completed task ${todo.text} to social. This makes the task public.`
+                                          }
+                                          title="Makes this task public and shares its completion"
+                                        >
+                                          <Globe2 className="mr-1.5 h-3.5 w-3.5" />
+                                          {postingTaskIds.has(todo.id) ? "Posting…" : "Post to Social"}
+                                        </Button>
+                                      )}
+                                    </div>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -1220,6 +1494,13 @@ export default function Dashboard() {
               </div>
             </div>
           </div>
+        ) : currentView === "social" ? (
+          <SocialFeed
+            currentUserId={userId}
+            currentUsername={userInfo.username}
+            refreshKey={socialRefreshKey}
+            onGoToTasks={backToDashboard}
+          />
         ) : currentView === "characters" ? (
           <CharacterSelection
             allCharacters={availableCharacters}
@@ -1229,6 +1510,23 @@ export default function Dashboard() {
             sidebarOpen={sidebarOpen}
             setSidebarOpen={setSidebarOpen}
             userPlan={userInfo.plan}
+            lockedIds={availableCharacters
+              .filter((c) => !unlockedCharacterIds.includes(c.id))
+              .map((c) => c.id)}
+            onOpenGacha={() => setCurrentView("gacha")}
+          />
+        ) : currentView === "gacha" ? (
+          <GachaMachine
+            coins={coins}
+            pool={availableCharacters}
+            unlockedIds={unlockedCharacterIds}
+            crewIds={userCompanions.map((c) => c.id)}
+            maxCompanions={maxCompanions}
+            rollsSinceNew={rollsSinceNew}
+            plan={userInfo.plan}
+            onRoll={doGachaRoll}
+            onAddToCrew={addToCrewFromGacha}
+            onUpgrade={handleUpgrade}
           />
         ) : currentView === "premium" ? (
           <div className="p-6 max-w-4xl mx-auto pt-14 lg:pt-6">

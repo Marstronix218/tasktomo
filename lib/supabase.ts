@@ -25,6 +25,8 @@ export interface TaskData {
   recurrence?: "none" | "daily" | "weekly"
   assigned_character_id?: number
   due_date?: string
+  visibility?: "public" | "private"
+  social_post_id?: string
   /** "nudge" when created via the companion's next-step nudge (planning-loop metric). */
   created_via?: "nudge"
 }
@@ -78,6 +80,12 @@ export interface UserProfile {
   daily_quests?: DailyQuestRecord[]
   streak_freezes?: number
   focus_minutes_total?: number
+  /** Gacha currency; earned on completions (coinsForCompletion), spent on rolls. */
+  coins?: number
+  /** Built-in character ids the user has pulled from the gacha (crew ids are always implicitly unlocked). */
+  unlocked_character_ids?: number[]
+  /** Consecutive duplicate rolls — drives the pity guarantee. */
+  gacha_rolls_since_new?: number
   xp_today?: number
   xp_today_date?: string
   daily_goal?: number
@@ -102,7 +110,7 @@ export async function getUserProfile(userId: string): Promise<UserProfile | null
 }
 
 export async function upsertUserProfile(profile: UserProfile) {
-  const { error } = await supabase.from("user_profiles").upsert(profile, { onConflict: "user_id" })
+  const { error } = await supabase.rpc("upsert_user_profile_safe", { profile_input: profile })
 
   if (error) {
     console.error("Error upserting user profile:", error)
@@ -117,17 +125,6 @@ export async function submitFeedback(userId: string, email: string, message: str
 
   if (error) {
     console.error("Error submitting feedback:", error)
-    return false
-  }
-
-  return true
-}
-
-export async function deleteUserProfile(userId: string) {
-  const { error } = await supabase.from("user_profiles").delete().eq("user_id", userId)
-
-  if (error) {
-    console.error("Error deleting user profile:", error)
     return false
   }
 

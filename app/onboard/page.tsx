@@ -278,7 +278,8 @@ export default function OnboardPage() {
               </div>
               <p className="text-sm text-gray-400">
                 Your crew is ready. We've also added a <strong className="text-blue-300">Streak Freeze</strong> to your inventory —
-                use it on a bad day to keep your streak alive.
+                use it on a bad day to keep your streak alive — plus <strong className="text-yellow-300">100 coins</strong>,
+                enough for one free roll of the Companion Gacha.
               </p>
               <Button size="lg" onClick={finish} disabled={saving} className="bg-purple-600 hover:bg-purple-700">
                 {saving ? "Setting up..." : "Open my dashboard"}

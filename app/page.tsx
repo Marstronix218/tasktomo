@@ -29,8 +29,8 @@ import {
 const FEATURES = [
   {
     icon: <MessageCircle className="w-5 h-5" />,
-    title: "10 AI companions, each with a personality",
-    body: "Tsundere rival, lazy genius, sadistic coach, yandere — pick the energy that actually keeps you working.",
+    title: "A feed built from finished work",
+    body: "Share a completed task when you want accountability, then cheer, respect, or reply to other people making progress.",
   },
   {
     icon: <Timer className="w-5 h-5" />,
@@ -49,8 +49,8 @@ const FEATURES = [
   },
   {
     icon: <Bell className="w-5 h-5" />,
-    title: "Smart check-ins, not nag notifications",
-    body: "Your crew DMs you in-character at the right moments. No generic 'don't break your streak!' spam.",
+    title: "A companion chorus on every post",
+    body: "Every shared win gets two or three clearly labeled AI companion reactions, so momentum never lands in an empty room.",
   },
   {
     icon: <Trophy className="w-5 h-5" />,
@@ -119,20 +119,20 @@ export default function LandingPage() {
               <Sparkles className="w-3 h-3 mr-1" /> AI productivity, but actually fun
             </Badge>
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold leading-[1.05] tracking-tight">
-              Your to‑do list, <br className="hidden sm:block" />
+              Finish it. Share it. <br className="hidden sm:block" />
               <span className="bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
-                with a crew that cares.
+                Keep each other moving.
               </span>
             </h1>
             <p className="mt-5 text-lg text-gray-300 leading-relaxed max-w-xl">
-              Pick from 10 AI companions with real personalities. They cheer you on, roast you when you slack,
-              and grow with you as you ship. Streaks, XP, focus timers, daily quests — productivity that feels
-              like a game you actually want to win.
+              TaskTomo is the productivity network where completed tasks become shared wins. Post progress when
+              you choose, meet people doing the work, and get a lively response from AI companions with distinct
+              personalities. Your private tasks stay private until you decide to share.
             </p>
             <div className="mt-7 flex flex-col sm:flex-row gap-3">
               <Link href="/login?signup=1">
                 <Button size="lg" className="w-full sm:w-auto bg-purple-600 hover:bg-purple-700">
-                  Start free — pick your crew <ArrowRight className="w-4 h-4 ml-2" />
+                  Start free — complete your first win <ArrowRight className="w-4 h-4 ml-2" />
                 </Button>
               </Link>
               <Link href="/pricing">
@@ -142,7 +142,7 @@ export default function LandingPage() {
               </Link>
             </div>
             <p className="mt-4 text-xs text-gray-500">
-              Free forever for 5 characters · No credit card required
+              Private by default · No credit card required
             </p>
           </div>
 
@@ -190,7 +190,7 @@ export default function LandingPage() {
       <section className="border-y border-gray-800 bg-gray-900/40">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
           <Stat icon={<Zap className="w-4 h-4" />} value="3×" label="Max XP streak multiplier" />
-          <Stat icon={<Target className="w-4 h-4" />} value="10" label="AI companions" />
+          <Stat icon={<Target className="w-4 h-4" />} value="2–3" label="AI engagements per post" />
           <Stat icon={<Timer className="w-4 h-4" />} value="∞" label="Focus sessions (Free)" />
           <Stat icon={<Heart className="w-4 h-4" />} value="10" label="Bond levels per companion" />
         </div>
@@ -201,7 +201,7 @@ export default function LandingPage() {
         <div className="text-center mb-12">
           <h2 className="text-3xl sm:text-4xl font-bold">Why people actually stick with it</h2>
           <p className="mt-3 text-gray-400 max-w-2xl mx-auto">
-            Most productivity apps are dashboards. This one is a relationship.
+            Most productivity apps stop at the checkbox. TaskTomo turns the next moment into motivation.
           </p>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -226,9 +226,9 @@ export default function LandingPage() {
             <h2 className="text-3xl sm:text-4xl font-bold">How it works</h2>
           </div>
           <div className="grid md:grid-cols-3 gap-6">
-            <Step n={1} title="Pick your crew" body="Choose up to 3 companions from 5 free personalities. Premium unlocks the full 10 and lets you create custom ones." />
-            <Step n={2} title="Add tasks & focus" body="Assign tasks to a companion, set difficulty, run a focus timer. Easy/Medium/Hard maps to 10/20/30 XP." />
-            <Step n={3} title="Streak, level up, repeat" body="Daily completion locks in streaks. Streak ≥3 days = XP multiplier. Bond levels unlock rare character moments." />
+            <Step n={1} title="Plan privately" body="Add tasks, choose what can appear as public progress, and keep everything else visible only to you." />
+            <Step n={2} title="Complete and share" body="Finish the task, earn XP, then use Post to Social when you want that win to join the community feed." />
+            <Step n={3} title="Build momentum together" body="Reply and react to people doing the work while AI companions add two or three specific engagements to every shared win." />
           </div>
         </div>
       </section>
@@ -236,8 +236,8 @@ export default function LandingPage() {
       {/* CTA */}
       <section className="bg-gradient-to-r from-purple-900/40 to-pink-900/40 border-y border-gray-800">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center">
-          <h2 className="text-3xl sm:text-4xl font-bold">Your future self is waiting.</h2>
-          <p className="mt-3 text-gray-300">Pick a companion. Finish one task. The rest builds itself.</p>
+          <h2 className="text-3xl sm:text-4xl font-bold">Your next win deserves a crowd.</h2>
+          <p className="mt-3 text-gray-300">Finish one task, share it when you are ready, and keep the momentum moving.</p>
           <Link href="/login?signup=1">
             <Button size="lg" className="mt-7 bg-white text-gray-900 hover:bg-gray-100">
               Get started free <CheckCircle2 className="w-4 h-4 ml-2" />

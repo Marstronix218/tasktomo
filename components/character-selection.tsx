@@ -9,7 +9,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { ArrowLeft, Check, Plus, Upload } from "lucide-react"
+import { ArrowLeft, Check, Lock, Plus, Upload } from "lucide-react"
 
 interface Character {
   id: number
@@ -34,6 +34,9 @@ interface CharacterSelectionProps {
   sidebarOpen: boolean
   setSidebarOpen: (open: boolean) => void
   userPlan: "Free" | "Premium"
+  /** Character ids that must be pulled from the gacha before they can join the crew. */
+  lockedIds?: number[]
+  onOpenGacha?: () => void
 }
 
 export default function CharacterSelection({
@@ -44,6 +47,8 @@ export default function CharacterSelection({
   sidebarOpen,
   setSidebarOpen,
   userPlan,
+  lockedIds = [],
+  onOpenGacha,
 }: CharacterSelectionProps) {
   const [selectedCharacters, setSelectedCharacters] = useState<Character[]>(currentCompanions)
   const [showCustomCharacter, setShowCustomCharacter] = useState(false)
@@ -58,6 +63,7 @@ export default function CharacterSelection({
   const maxCompanions = userPlan === "Premium" ? 5 : 3
 
   const toggleCharacter = (character: Character) => {
+    if (lockedIds.includes(character.id)) return
     const isSelected = selectedCharacters.some((c) => c.id === character.id)
 
     if (isSelected) {
@@ -232,21 +238,29 @@ export default function CharacterSelection({
         {allCharacters.map((character) => {
           const isSelected = selectedCharacters.some((c) => c.id === character.id)
           const isCurrentCompanion = currentCompanions.some((c) => c.id === character.id)
+          const isLocked = lockedIds.includes(character.id)
 
           return (
             <Card
               key={character.id}
-              className={`bg-gray-800 border-gray-700 text-white cursor-pointer transition-all hover:scale-105 ${
-                isSelected ? "ring-2 ring-purple-500 bg-gray-700" : ""
+              className={`bg-gray-800 border-gray-700 text-white transition-all ${
+                isLocked
+                  ? "opacity-50"
+                  : `cursor-pointer hover:scale-105 ${isSelected ? "ring-2 ring-purple-500 bg-gray-700" : ""}`
               }`}
               onClick={() => toggleCharacter(character)}
             >
               <CardHeader className="text-center pb-2">
                 <div className="relative">
-                  <Avatar className="w-28 h-28 mx-auto mb-3">
+                  <Avatar className={`w-28 h-28 mx-auto mb-3 ${isLocked ? "grayscale" : ""}`}>
                     <AvatarImage src={character.avatar || "/placeholder.svg"} />
                     <AvatarFallback className="text-3xl">{character.name[0]}</AvatarFallback>
                   </Avatar>
+                  {isLocked && (
+                    <div className="absolute -top-2 -right-2 w-6 h-6 bg-gray-700 rounded-full flex items-center justify-center">
+                      <Lock className="w-3.5 h-3.5 text-gray-300" />
+                    </div>
+                  )}
                   {isSelected && (
                     <div className="absolute -top-2 -right-2 w-6 h-6 bg-purple-500 rounded-full flex items-center justify-center">
                       <Check className="w-4 h-4 text-white" />
@@ -276,6 +290,19 @@ export default function CharacterSelection({
                   <Badge variant="outline" className="w-full mt-3 justify-center text-green-400 border-green-400">
                     Current Companion
                   </Badge>
+                )}
+                {isLocked && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onOpenGacha?.()
+                    }}
+                    className="w-full mt-3 bg-transparent border-yellow-500/50 text-yellow-300 hover:bg-yellow-500/10"
+                  >
+                    <Lock className="w-3.5 h-3.5 mr-1.5" /> Unlock in Gacha
+                  </Button>
                 )}
               </CardContent>
             </Card>

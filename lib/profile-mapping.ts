@@ -3,6 +3,13 @@ import { XP_BY_DIFFICULTY } from "./types"
 import type { DailyQuestRecord, Message, TaskData, UserProfile } from "./supabase"
 import { ALL_CHARACTERS } from "./characters"
 
+export function completionSocialIdempotencyKey(
+  todo: Pick<Todo, "id" | "completedAt">,
+  fallbackCompletionAt: string,
+): string {
+  return `task-completion:${todo.id}:${todo.completedAt ?? fallbackCompletionAt}`
+}
+
 export function todosToTaskData(items: Todo[]): TaskData[] {
   return items.map((todo) => ({
     task_id: String(todo.id),
@@ -17,6 +24,8 @@ export function todosToTaskData(items: Todo[]): TaskData[] {
     assigned_character_id: todo.assignedCharacterId,
     due_date: todo.dueDate,
     created_via: todo.createdVia,
+    visibility: todo.visibility ?? "private",
+    social_post_id: todo.socialPostId,
   }))
 }
 
@@ -38,6 +47,8 @@ export function tasksToTodos(tasks: TaskData[] | undefined): Todo[] {
       createdAt: task.created_at,
       completedAt: task.completed_at,
       createdVia: task.created_via,
+      visibility: task.visibility ?? "private",
+      socialPostId: task.social_post_id,
     }
   })
 }

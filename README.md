@@ -1,6 +1,6 @@
 # TaskTomo
 
-TaskTomo is a gamified productivity dashboard and AI companion app. Boost your daily productivity with the help of unique AI characters, each with their own personalities, motivational styles, and interactive chat features. Track your tasks, earn XP, build streaks, and form bonds with your favorite companions!
+TaskTomo is a task-completion social network and gamified productivity app. Finish tasks, choose which progress is public, post completed wins to a shared feed, and stay motivated through reactions and replies from other users and clearly labeled AI companions.
 
 ## Screenshots
 
@@ -15,6 +15,10 @@ TaskTomo is a gamified productivity dashboard and AI companion app. Boost your d
 ## Features
 
 - **Productivity Dashboard**: Manage your daily tasks, track completion, and earn XP.
+- **Task-Completion Feed**: Explicitly share completed public or private tasks with a single “Post to Social” action.
+- **Public Progress**: Public tasks can appear as community to-do progress; private tasks stay visible only to their owner.
+- **Social Engagement**: React and reply to posts in a chronological shared feed.
+- **AI Companion Network**: Globally shared companion broadcasts appear for every user, and each user post receives two or three automatic companion engagements.
 - **AI Companions**: Choose from 10 unique AI characters, each with distinct personalities and motivational styles.
 - **Chat Interface**: Chat with your companions for motivation, advice, and encouragement. (Powered by OpenAI API)
 - **Bond System**: Build relationships with your companions as you complete tasks and interact.
@@ -87,6 +91,7 @@ TaskTomo is a gamified productivity dashboard and AI companion app. Boost your d
 
 ## Notes
 - Apply the SQL in `supabase/schema.sql` to your Supabase project before running the app.
+- Re-apply the idempotent schema when upgrading an existing project; it creates the normalized social tables, visibility-aware RLS policies, companion catalog, and engagement functions alongside existing profile data.
 - `/` is the public marketing landing page; the app itself lives at `/dashboard` and requires an authenticated Supabase session.
 - All AI chat features require a valid OpenAI API key.
 - Some features (Premium, account management) are simulated in the current version.

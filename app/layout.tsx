@@ -3,8 +3,7 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: 'TaskTomo',
-  description: 'Created with v0',
-  generator: 'v0.dev',
+  description: 'A task-completion social network where people and AI companions motivate each other through real progress.',
 }
 
 export default function RootLayout({

@@ -113,6 +113,27 @@ body {
   animation: task-pop 300ms ease-out;
 }
 
+/* Gacha juice */
+@keyframes gacha-shake {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(-6deg) scale(1.02); }
+  40% { transform: rotate(6deg) scale(1.04); }
+  60% { transform: rotate(-5deg) scale(1.06); }
+  80% { transform: rotate(5deg) scale(1.08); }
+}
+.animate-gacha-shake {
+  animation: gacha-shake 350ms ease-in-out infinite;
+}
+
+@keyframes gacha-reveal {
+  0% { opacity: 0; transform: scale(0.6); }
+  60% { opacity: 1; transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.animate-gacha-reveal {
+  animation: gacha-reveal 450ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-float-xp, .animate-task-pop { animation: none; }
+  .animate-float-xp, .animate-task-pop, .animate-gacha-shake, .animate-gacha-reveal { animation: none; }
 }

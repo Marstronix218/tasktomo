@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { tasksToTodos, todosToTaskData } from "../profile-mapping"
+import { completionSocialIdempotencyKey, tasksToTodos, todosToTaskData } from "../profile-mapping"
 import type { Todo } from "../types"
 
 describe("task mapping roundtrip", () => {
@@ -15,6 +15,8 @@ describe("task mapping roundtrip", () => {
     dueDate: "2026-07-15",
     createdAt: "2026-07-14T21:10:00.000Z",
     createdVia: "nudge",
+    visibility: "public",
+    socialPostId: "post-123",
   }
 
   it("persists createdVia through TaskData and back", () => {
@@ -45,5 +47,49 @@ describe("task mapping roundtrip", () => {
     expect(data.due_date).toBeUndefined()
     const [back] = tasksToTodos([data])
     expect(back.dueDate).toBeUndefined()
+  })
+
+  it("persists task privacy and social post ids", () => {
+    const [data] = todosToTaskData([todo])
+    expect(data.visibility).toBe("public")
+    expect(data.social_post_id).toBe("post-123")
+
+    const [back] = tasksToTodos([data])
+    expect(back.visibility).toBe("public")
+    expect(back.socialPostId).toBe("post-123")
+  })
+
+  it("defaults legacy tasks to private", () => {
+    const [back] = tasksToTodos([
+      {
+        task_id: "legacy-1",
+        name: "Keep this private",
+        category: "Personal",
+        xp_value: 10,
+        status: "pending",
+        created_at: "2026-07-14T21:10:00.000Z",
+      },
+    ])
+
+    expect(back.visibility).toBe("private")
+    expect(todosToTaskData([{ ...todo, visibility: undefined }])[0].visibility).toBe("private")
+  })
+
+  it("keys social posts by recurring completion instance", () => {
+    const first = completionSocialIdempotencyKey(
+      { id: todo.id, completedAt: "2026-07-14T21:10:00.000Z" },
+      "unused",
+    )
+    const retry = completionSocialIdempotencyKey(
+      { id: todo.id, completedAt: "2026-07-14T21:10:00.000Z" },
+      "unused-again",
+    )
+    const nextOccurrence = completionSocialIdempotencyKey(
+      { id: todo.id, completedAt: "2026-07-15T21:10:00.000Z" },
+      "unused",
+    )
+
+    expect(retry).toBe(first)
+    expect(nextOccurrence).not.toBe(first)
   })
 })
